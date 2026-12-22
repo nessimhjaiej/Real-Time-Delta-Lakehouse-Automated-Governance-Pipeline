@@ -30,6 +30,7 @@ x-airflow-common:
     - ./src:/opt/airflow/src
     - ./config:/opt/airflow/config
     - ./data:/opt/airflow/data:ro
+    - ivy_cache:/home/airflow/.ivy2   # Spark jar cache; avoids a ~7 min re-download
   working_dir: /opt/airflow
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
@@ -257,6 +258,7 @@ services:
       - qdrant_data:/qdrant/storage
 
 volumes:
+  ivy_cache:
   minio_data:
   postgres_db_data:
   marquez_db_data:

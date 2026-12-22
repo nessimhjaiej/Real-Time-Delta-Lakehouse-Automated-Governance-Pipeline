@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .base import BaseSink
+from .delta_merge_sink import DeltaMergeSink
 from .delta_sink import DeltaSink
 from .parquet_sink import ParquetSink
 
@@ -25,5 +26,14 @@ class SinkFactory:
                 mode=mode,
                 partition_by=partition_by,
                 **options,
+            )
+        if kind_lower == "delta_merge":
+            # keys: comma-separated column names; delete_unmatched: "true"/"false"
+            keys = [k.strip() for k in options.pop("keys", "").split(",") if k.strip()]
+            delete_unmatched = (
+                options.pop("delete_unmatched", "false").lower() == "true"
+            )
+            return DeltaMergeSink(
+                location_or_table, keys=keys, delete_unmatched=delete_unmatched
             )
         raise ValueError(f"Unsupported sink type: {kind}")

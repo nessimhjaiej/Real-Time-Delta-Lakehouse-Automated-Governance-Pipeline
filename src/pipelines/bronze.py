@@ -43,8 +43,14 @@ def ingest_batch_sources() -> None:
         ).withColumn("_source_system", f.lit("uci_batch_csv"))
         # Overwrite: the source is a full static snapshot, so appending on every
         # scheduled run would duplicate the whole file in Bronze each day.
+        # overwriteSchema: Bronze keeps the file as it arrived, so when the file's
+        # inferred types change (a bad value turns a column into text) the table
+        # follows instead of failing the load.
         SinkFactory.create(
-            "delta", f"{LAKE_ROOT}/bronze/orders_batch", mode="overwrite"
+            "delta",
+            f"{LAKE_ROOT}/bronze/orders_batch",
+            mode="overwrite",
+            overwriteSchema="true",
         ).write(bronze_csv_df)
 
         api_path = str(PROJECT_ROOT / "data" / "raw_transactions" / "products_api.json")
@@ -56,7 +62,10 @@ def ingest_batch_sources() -> None:
             "_ingested_at", f.current_timestamp()
         ).withColumn("_source_system", f.lit("fakestore_api"))
         SinkFactory.create(
-            "delta", f"{LAKE_ROOT}/bronze/products_catalog", mode="overwrite"
+            "delta",
+            f"{LAKE_ROOT}/bronze/products_catalog",
+            mode="overwrite",
+            overwriteSchema="true",
         ).write(bronze_api_df)
 
         customer_path = str(PROJECT_ROOT / "data" / "customers.csv")
@@ -66,7 +75,10 @@ def ingest_batch_sources() -> None:
             "_ingested_at", f.current_timestamp()
         ).withColumn("_source_system", f.lit("uci_batch_csv"))
         SinkFactory.create(
-            "delta", f"{LAKE_ROOT}/bronze/customers", mode="overwrite"
+            "delta",
+            f"{LAKE_ROOT}/bronze/customers",
+            mode="overwrite",
+            overwriteSchema="true",
         ).write(bronze_customers_df)
 
         returns_path = str(PROJECT_ROOT / "data" / "raw_transactions" / "returns.csv")
@@ -76,7 +88,10 @@ def ingest_batch_sources() -> None:
             "_ingested_at", f.current_timestamp()
         ).withColumn("_source_system", f.lit("returns_batch_csv"))
         SinkFactory.create(
-            "delta", f"{LAKE_ROOT}/bronze/returns", mode="overwrite"
+            "delta",
+            f"{LAKE_ROOT}/bronze/returns",
+            mode="overwrite",
+            overwriteSchema="true",
         ).write(bronze_returns_df)
     finally:
         spark.stop()

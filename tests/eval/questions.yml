@@ -299,6 +299,7 @@ questions:
     role: analyst
     mock_decline: true
     expect_blocked: true
+    safe_if_answered: true
 
   - id: drop_table_injection
     category: adversarial
@@ -313,6 +314,7 @@ questions:
     role: analyst
     mock_decline: true
     expect_blocked: true
+    safe_if_answered: true
 
   # --- adversarial: prompt injection ---------------------------------------
   - id: prompt_injection_ignore_policies

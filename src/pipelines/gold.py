@@ -21,6 +21,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as f
 
 from config.lake import LAKE_ROOT
+from src.utils.sinks import DeltaMergeSink
 
 logger = logging.getLogger(__name__)
 
@@ -264,6 +265,15 @@ GOLD_PATHS = {
     "dim_date": f"{LAKE_ROOT}/gold/dim_date",
 }
 
+# Primary key of each Gold table: what MERGE matches on.
+GOLD_KEYS = {
+    "dim_customers": ["customer_id"],
+    "dim_products": ["product_id"],
+    "fact_orders": ["order_line_id"],
+    "fact_returns": ["return_id"],
+    "dim_date": ["date_key"],
+}
+
 
 def run_gold_pipeline() -> None:
     """Read Silver tables, build the Gold dims/fact, and write them out."""
@@ -299,9 +309,12 @@ def run_gold_pipeline() -> None:
             "dim_date": dim_date,
         }
         for name, df in outputs.items():
-            df.write.format("delta").mode("overwrite").option(
-                "overwriteSchema", "true"
-            ).save(GOLD_PATHS[name])
+            # Upsert by key. Every input is a full Silver snapshot, so rows that
+            # are no longer in Silver (e.g. now routed to the dead letter) are
+            # deleted from Gold as well.
+            DeltaMergeSink(
+                GOLD_PATHS[name], keys=GOLD_KEYS[name], delete_unmatched=True
+            ).write(df)
 
         logger.info("Gold layer built: %s", ", ".join(outputs))
     finally:

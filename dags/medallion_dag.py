@@ -32,6 +32,8 @@ SILVER_PRODUCTS = Dataset(f"{LAKE_ROOT}/silver/products_catalog")
 SILVER_CUSTOMERS = Dataset(f"{LAKE_ROOT}/silver/customers")
 SILVER_RETURNS = Dataset(f"{LAKE_ROOT}/silver/returns")
 
+DEAD_LETTER_REJECTS = Dataset(f"{LAKE_ROOT}/dead_letter/rejects")
+
 GOLD_DIM_CUSTOMERS = Dataset(f"{LAKE_ROOT}/gold/dim_customers")
 GOLD_DIM_PRODUCTS = Dataset(f"{LAKE_ROOT}/gold/dim_products")
 GOLD_FACT_ORDERS = Dataset(f"{LAKE_ROOT}/gold/fact_orders")
@@ -53,6 +55,9 @@ with DAG(
     schedule="@daily",
     start_date=datetime(2026, 1, 1),
     catchup=False,
+    # Runs share the same Delta tables, so two at once fail with
+    # ConcurrentAppendException (and fight over RAM).
+    max_active_runs=1,
     tags=["medallion", "spark", "delta", "great_expectations"],
 ) as dag:
 
@@ -80,6 +85,7 @@ with DAG(
             SILVER_PRODUCTS,
             SILVER_CUSTOMERS,
             SILVER_RETURNS,
+            DEAD_LETTER_REJECTS,
         ],
     )
 

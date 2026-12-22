@@ -104,6 +104,9 @@ def generate_mock_orders(
         rng, orders, catalog, as_of=datetime.combine(end, datetime.max.time())
     )
 
+    # Clean data again: a manifest from an earlier fault injection no longer applies.
+    (PROJECT_ROOT / "data" / "fault_manifest.json").unlink(missing_ok=True)
+
     _write(CUSTOMERS_PATH, CUSTOMER_COLUMNS, [_customer_row(c) for c in customers])
     _write(OUTPUT_PATH, ORDER_COLUMNS, orders)
     _write(RETURNS_PATH, RETURN_COLUMNS, returns)

@@ -43,6 +43,11 @@ def get_spark_session(app_name: str = "RealtimeGovernanceEngine") -> SparkSessio
         builder = (
             SparkSession.builder.appName(app_name)
             .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+            # Local mode only talks to itself. Pinning the driver to loopback
+            # avoids an intermittent BlockManager NullPointerException at
+            # startup on Windows machines with several network adapters.
+            .config("spark.driver.host", "127.0.0.1")
+            .config("spark.driver.bindAddress", "127.0.0.1")
             .config(
                 "spark.sql.catalog.spark_catalog",
                 "org.apache.spark.sql.delta.catalog.DeltaCatalog",

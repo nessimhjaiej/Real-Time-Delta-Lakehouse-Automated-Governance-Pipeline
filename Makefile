@@ -84,6 +84,12 @@ seed: ## Regenerate the raw source files (orders CSV, products API JSON)
 	$(PY) -m src.utils.seed_data
 	$(PY) -m src.utils.fetch_api_data
 
+.PHONY: faults fault-report
+faults: ## Inject known faults into orders_batch.csv (undo with `make seed`)
+	$(PY) -m src.utils.fault_generator
+fault-report: ## After a pipeline run: injected faults vs rows routed to the dead letter
+	$(PY) -m src.pipelines.fault_report
+
 .PHONY: bronze silver gold quality
 bronze: ## Run the Bronze batch ingest by hand (needs MinIO)
 	$(PY) -m src.pipelines.bronze

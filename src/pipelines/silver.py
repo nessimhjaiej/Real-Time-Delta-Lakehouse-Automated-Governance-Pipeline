@@ -10,6 +10,16 @@ from pyspark.sql.streaming import StreamingQuery
 
 from config.lake import LAKE_ROOT
 from config.spark_config import get_spark_session
+from src.pipelines.dead_letter import (
+    ORDER_DEDUPE_COLUMNS,
+    RETURN_DEDUPE_COLUMNS,
+    order_record_key,
+    order_rules,
+    return_record_key,
+    return_rules,
+    split_rejects,
+    write_rejects,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -158,17 +168,32 @@ def cleanse_returns(df: DataFrame) -> DataFrame:
 
 
 def write_batch_silver(spark: SparkSession) -> None:
-    """Transform Bronze batch orders and products, then overwrite Silver tables."""
-    batch_orders = cleanse(
+    """Transform Bronze batch data, then overwrite Silver tables.
+
+    Order lines and returns that break a rule (missing key, bad timestamp,
+    negative value, duplicate...) are routed to the dead-letter table instead
+    of Silver; see ``dead_letter``.
+    """
+    good_orders, order_rejects = split_rejects(
         spark.read.format("delta").load(BRONZE_BATCH_PATH),
-        source_name="uci_batch_csv",
-        is_streaming=False,
+        "orders_batch",
+        order_rules(),
+        order_record_key(),
+        ORDER_DEDUPE_COLUMNS,
     )
+    good_returns, return_rejects = split_rejects(
+        spark.read.format("delta").load(BRONZE_RETURNS_PATH),
+        "returns",
+        return_rules(),
+        return_record_key(),
+        RETURN_DEDUPE_COLUMNS,
+    )
+    batch_orders = cleanse(good_orders, source_name="uci_batch_csv", is_streaming=False)
     products = cleanse_products(spark.read.format("delta").load(BRONZE_PRODUCTS_PATH))
     customers = cleanse_customers(
         spark.read.format("delta").load(BRONZE_CUSTOMERS_PATH)
     )
-    returns = cleanse_returns(spark.read.format("delta").load(BRONZE_RETURNS_PATH))
+    returns = cleanse_returns(good_returns)
     batch_orders.write.format("delta").mode("overwrite").option(
         "overwriteSchema", "true"
     ).save(SILVER_BATCH_PATH)
@@ -182,6 +207,9 @@ def write_batch_silver(spark: SparkSession) -> None:
     returns.write.format("delta").mode("overwrite").option(
         "overwriteSchema", "true"
     ).save(SILVER_RETURNS_PATH)
+
+    write_rejects(order_rejects, "orders_batch")
+    write_rejects(return_rejects, "returns")
 
     logger.info(
         "Silver batch orders, product catalog, customer and returns data written successfully."
