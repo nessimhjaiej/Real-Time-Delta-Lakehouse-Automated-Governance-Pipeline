@@ -8,3 +8,6 @@ audit/
 
 # generated data-profiling reports (contain data-derived values)
 reports/
+
+# personal Claude Code settings (per-machine permissions)
+.claude/settings.local.json
