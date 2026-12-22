@@ -1,7 +1,6 @@
 dimensions:
   - name: order_date
     description: >
-      Calendar date the order line was recorded (fact_orders.timestamp
-      truncated to day).
+      Calendar day the order was placed (fact_orders.timestamp truncated to day). Use for day-by-day trends; for monthly, quarterly or yearly breakdowns use month, quarter or year.
     table: fact_orders
     column: "CAST(timestamp AS DATE)"

@@ -1,10 +1,12 @@
 dimensions:
   - name: return_reason
-    description: Reason the customer gave for the return (e.g. defective, wrong_size).
+    description: >
+      Reason the customer gave for the return (for example defective or wrong_size). Use for why items are returned.
     table: fact_returns
     column: reason
 
   - name: return_status
-    description: Return lifecycle status - pending, refunded or rejected.
+    description: >
+      Return status: pending (not yet decided), refunded or rejected. Use to split returns by outcome.
     table: fact_returns
     column: status

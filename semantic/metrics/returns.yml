@@ -1,22 +1,29 @@
 metrics:
   - name: total_refunds
     description: >
-      Money actually refunded to customers: the refund_amount of returns with
-      status 'refunded'. Pending and rejected returns refund nothing.
+      Money actually refunded to customers: the refund amount of returns whose
+      status is refunded. Pending and rejected returns refund nothing. Use for
+      refunds, money given back or refunded amount. Revenue is not reduced by
+      it (see total_revenue).
     table: fact_returns
     expression: "SUM(CASE WHEN status = 'refunded' THEN refund_amount ELSE 0 END)"
     time_column: return_timestamp
 
   - name: return_count
     description: >
-      Number of distinct returns (one row per returned order line), whatever
-      their status.
+      Number of returns filed, whatever their status (pending, refunded or
+      rejected). One return is one returned order line. Use for "how many
+      returns" or returned items requests. For the number of units sent back
+      use units_returned.
     table: fact_returns
     expression: "COUNT(DISTINCT return_id)"
     time_column: return_timestamp
 
   - name: units_returned
-    description: Total units sent back across all returns.
+    description: >
+      Total units sent back across all returns (sum of quantity returned). Use
+      for how many items or units were returned; for the number of return
+      requests use return_count.
     table: fact_returns
     expression: "SUM(quantity_returned)"
     time_column: return_timestamp

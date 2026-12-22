@@ -1,10 +1,12 @@
 dimensions:
   - name: product_category
-    description: Product catalog category.
+    description: >
+      Product category (for example electronics, jewelery, men's clothing). Use for breakdowns by category or type of product.
     table: dim_products
     column: category
 
   - name: product_title
-    description: Product display title.
+    description: >
+      Product name (display title). Use for breakdowns per individual product, such as best-selling products.
     table: dim_products
     column: title

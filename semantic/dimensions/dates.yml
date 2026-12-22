@@ -4,29 +4,31 @@
 # filed for return metrics.
 dimensions:
   - name: year
-    description: Calendar year of the metric's event date (order date or return date).
+    description: >
+      Calendar year of the metric's event date: the order date for order metrics, the return date for return metrics.
     table: dim_date
     column: year
 
   - name: quarter
-    description: Calendar quarter (1-4) of the metric's event date.
+    description: >
+      Calendar quarter (1 to 4) of the metric's event date: the order date for order metrics, the return date for return metrics.
     table: dim_date
     column: quarter
 
   - name: month
     description: >
-      Calendar month of the metric's event date, as YYYY-MM so months sort
-      correctly across years.
+      Calendar month as YYYY-MM (sorts correctly across years) of the metric's event date: the order date for order metrics, the return date for return metrics. Use for monthly trends and per-month breakdowns.
     table: dim_date
     column: year_month
 
   - name: day_of_week
     description: >
-      Weekday name (Monday..Sunday) of the metric's event date.
+      Weekday name (Monday to Sunday) of the metric's event date. Use for weekday patterns, such as which day of the week sells most.
     table: dim_date
     column: day_name
 
   - name: is_weekend
-    description: True when the metric's event date falls on a Saturday or Sunday.
+    description: >
+      True when the metric's event date is a Saturday or Sunday. Use to compare weekends with weekdays.
     table: dim_date
     column: is_weekend

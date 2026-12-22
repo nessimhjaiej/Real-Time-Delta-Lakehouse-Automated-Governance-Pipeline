@@ -110,7 +110,7 @@ def _real_llms() -> tuple[Any, Any]:
 
     from src.governance_agent.agent.graph import bind_intent_tools
 
-    model = os.getenv("OPENAI_MODEL", "gpt-5-mini")
+    model = os.getenv("OPENAI_MODEL", "gpt-5.4-mini")
     llm = ChatOpenAI(model=model)
     structured_llm = bind_intent_tools(llm)
     return llm, structured_llm

@@ -73,7 +73,7 @@ def _audit_log() -> AuditLog:
 
 @lru_cache(maxsize=1)
 def _llm() -> ChatOpenAI:
-    model = os.getenv("OPENAI_MODEL", "gpt-5-mini")
+    model = os.getenv("OPENAI_MODEL", "gpt-5.4-mini")
     return ChatOpenAI(model=model)
 
 
