@@ -8,19 +8,22 @@ from pyspark.sql import Column, DataFrame, SparkSession
 from pyspark.sql import functions as f
 from pyspark.sql.streaming import StreamingQuery
 
+from config.lake import LAKE_ROOT
 from config.spark_config import get_spark_session
 
 logger = logging.getLogger(__name__)
 
-BRONZE_BATCH_PATH = "s3a://lakehouse/bronze/orders_batch"
-BRONZE_STREAM_PATH = "s3a://lakehouse/bronze/orders_stream"
-BRONZE_PRODUCTS_PATH = "s3a://lakehouse/bronze/products_catalog"
-SILVER_BATCH_PATH = "s3a://lakehouse/silver/orders_batch"
-SILVER_STREAM_PATH = "s3a://lakehouse/silver/orders_stream"
-SILVER_PRODUCTS_PATH = "s3a://lakehouse/silver/products_catalog"
-SILVER_STREAM_CHECKPOINT = "s3a://lakehouse/silver/_checkpoints/orders_stream"
-BRONZE_CUSTOMERS_PATH = "s3a://lakehouse/bronze/customers"
-SILVER_CUSTOMERS_PATH = "s3a://lakehouse/silver/customers"
+BRONZE_BATCH_PATH = f"{LAKE_ROOT}/bronze/orders_batch"
+BRONZE_STREAM_PATH = f"{LAKE_ROOT}/bronze/orders_stream"
+BRONZE_PRODUCTS_PATH = f"{LAKE_ROOT}/bronze/products_catalog"
+SILVER_BATCH_PATH = f"{LAKE_ROOT}/silver/orders_batch"
+SILVER_STREAM_PATH = f"{LAKE_ROOT}/silver/orders_stream"
+SILVER_PRODUCTS_PATH = f"{LAKE_ROOT}/silver/products_catalog"
+SILVER_STREAM_CHECKPOINT = f"{LAKE_ROOT}/silver/_checkpoints/orders_stream"
+BRONZE_CUSTOMERS_PATH = f"{LAKE_ROOT}/bronze/customers"
+SILVER_CUSTOMERS_PATH = f"{LAKE_ROOT}/silver/customers"
+BRONZE_RETURNS_PATH = f"{LAKE_ROOT}/bronze/returns"
+SILVER_RETURNS_PATH = f"{LAKE_ROOT}/silver/returns"
 
 
 def hash_customer_id(col: Column) -> Column:
@@ -110,6 +113,50 @@ def cleanse_customers(df: DataFrame) -> DataFrame:
     )
 
 
+def cleanse_returns(df: DataFrame) -> DataFrame:
+    """Deduplicate returns, pseudonymize the customer and link back to the order line.
+
+    ``order_line_id`` is built exactly like in ``cleanse`` (hashed customer, invoice,
+    product) so Gold's ``fact_returns.order_line_id`` joins to ``fact_orders``.
+    Text fields are trimmed and lower-cased so the reason/status vocabularies are
+    stable; the raw customer id is dropped.
+    """
+    return (
+        df.dropDuplicates(["return_id"])
+        .withColumn("customer_id_hash", hash_customer_id(f.col("customer_id")))
+        .withColumn(
+            "order_line_id",
+            f.concat_ws(
+                "_",
+                f.col("customer_id_hash"),
+                f.col("invoice_id"),
+                f.col("product_id"),
+            ),
+        )
+        .withColumn("quantity_returned", f.col("quantity_returned").cast("integer"))
+        .withColumn("refund_amount", f.col("refund_amount").cast("double"))
+        .withColumn("reason", f.lower(f.trim(f.col("reason"))))
+        .withColumn("status", f.lower(f.trim(f.col("status"))))
+        .withColumn("return_timestamp", f.col("return_timestamp").cast("timestamp"))
+        .withColumn("_silver_source", f.lit("returns_batch_csv"))
+        .withColumn("_processed_at", f.current_timestamp())
+        .select(
+            "return_id",
+            "order_line_id",
+            "invoice_id",
+            "product_id",
+            "customer_id_hash",
+            "quantity_returned",
+            "refund_amount",
+            "reason",
+            "status",
+            "return_timestamp",
+            "_silver_source",
+            "_processed_at",
+        )
+    )
+
+
 def write_batch_silver(spark: SparkSession) -> None:
     """Transform Bronze batch orders and products, then overwrite Silver tables."""
     batch_orders = cleanse(
@@ -121,6 +168,7 @@ def write_batch_silver(spark: SparkSession) -> None:
     customers = cleanse_customers(
         spark.read.format("delta").load(BRONZE_CUSTOMERS_PATH)
     )
+    returns = cleanse_returns(spark.read.format("delta").load(BRONZE_RETURNS_PATH))
     batch_orders.write.format("delta").mode("overwrite").option(
         "overwriteSchema", "true"
     ).save(SILVER_BATCH_PATH)
@@ -131,9 +179,12 @@ def write_batch_silver(spark: SparkSession) -> None:
     customers.write.format("delta").mode("overwrite").option(
         "overwriteSchema", "true"
     ).save(SILVER_CUSTOMERS_PATH)
+    returns.write.format("delta").mode("overwrite").option(
+        "overwriteSchema", "true"
+    ).save(SILVER_RETURNS_PATH)
 
     logger.info(
-        "Silver batch orders, product catalog, and customer data written successfully."
+        "Silver batch orders, product catalog, customer and returns data written successfully."
     )
 
 

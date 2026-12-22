@@ -48,15 +48,32 @@ def test_loads_the_real_semantic_directory() -> None:
         "order_line_count",
         "total_quantity_sold",
         "average_order_value",
+        "total_refunds",
+        "return_count",
+        "units_returned",
     }
     assert set(catalog.dimensions) == {
         "customer_country",
         "product_category",
         "product_title",
         "order_date",
+        "year",
+        "quarter",
+        "month",
+        "day_of_week",
+        "is_weekend",
+        "return_reason",
+        "return_status",
     }
-    assert len(catalog.joins) == 2
-    assert all(m.table == "fact_orders" for m in catalog.metrics.values())
+    # each fact joins customers, products and the calendar
+    assert len(catalog.joins) == 6
+    assert {m.table for m in catalog.metrics.values()} == {
+        "fact_orders",
+        "fact_returns",
+    }
+    for fact in ("fact_orders", "fact_returns"):
+        for dim in ("dim_customers", "dim_products", "dim_date"):
+            assert catalog.find_join(fact, dim) is not None
 
 
 def test_no_pii_columns_are_exposed_as_dimensions() -> None:

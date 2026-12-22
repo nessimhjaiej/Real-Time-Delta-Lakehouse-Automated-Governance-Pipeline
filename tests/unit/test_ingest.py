@@ -137,6 +137,9 @@ def test_build_metric_chunks_against_the_real_catalog() -> None:
         "metric:order_line_count",
         "metric:total_quantity_sold",
         "metric:average_order_value",
+        "metric:total_refunds",
+        "metric:return_count",
+        "metric:units_returned",
     }
 
 

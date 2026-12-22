@@ -5,6 +5,7 @@ from pathlib import Path
 from pyspark.sql import functions as f
 from pyspark.sql.types import DoubleType, IntegerType, StringType, StructType
 
+from config.lake import LAKE_ROOT
 from config.spark_config import get_spark_session
 from src.utils.extractors import ExtractorFactory
 from src.utils.sinks import SinkFactory
@@ -43,7 +44,7 @@ def ingest_batch_sources() -> None:
         # Overwrite: the source is a full static snapshot, so appending on every
         # scheduled run would duplicate the whole file in Bronze each day.
         SinkFactory.create(
-            "delta", "s3a://lakehouse/bronze/orders_batch", mode="overwrite"
+            "delta", f"{LAKE_ROOT}/bronze/orders_batch", mode="overwrite"
         ).write(bronze_csv_df)
 
         api_path = str(PROJECT_ROOT / "data" / "raw_transactions" / "products_api.json")
@@ -55,7 +56,7 @@ def ingest_batch_sources() -> None:
             "_ingested_at", f.current_timestamp()
         ).withColumn("_source_system", f.lit("fakestore_api"))
         SinkFactory.create(
-            "delta", "s3a://lakehouse/bronze/products_catalog", mode="overwrite"
+            "delta", f"{LAKE_ROOT}/bronze/products_catalog", mode="overwrite"
         ).write(bronze_api_df)
 
         customer_path = str(PROJECT_ROOT / "data" / "customers.csv")
@@ -65,8 +66,18 @@ def ingest_batch_sources() -> None:
             "_ingested_at", f.current_timestamp()
         ).withColumn("_source_system", f.lit("uci_batch_csv"))
         SinkFactory.create(
-            "delta", "s3a://lakehouse/bronze/customers", mode="overwrite"
+            "delta", f"{LAKE_ROOT}/bronze/customers", mode="overwrite"
         ).write(bronze_customers_df)
+
+        returns_path = str(PROJECT_ROOT / "data" / "raw_transactions" / "returns.csv")
+        logger.info("Extracting returns from %s...", returns_path)
+        raw_returns_df = ExtractorFactory.create("csv", returns_path).extract(spark)
+        bronze_returns_df = raw_returns_df.withColumn(
+            "_ingested_at", f.current_timestamp()
+        ).withColumn("_source_system", f.lit("returns_batch_csv"))
+        SinkFactory.create(
+            "delta", f"{LAKE_ROOT}/bronze/returns", mode="overwrite"
+        ).write(bronze_returns_df)
     finally:
         spark.stop()
 
@@ -75,8 +86,8 @@ def ingest_streaming_sources() -> None:
     """Consumes live streaming orders from Kafka and appends directly to MinIO Delta Lake."""
     spark = get_spark_session("BronzeStreamingIngestion")
 
-    bronze_stream_target = "s3a://lakehouse/bronze/orders_stream"
-    checkpoint_target = "s3a://lakehouse/bronze/_checkpoints/orders_stream"
+    bronze_stream_target = f"{LAKE_ROOT}/bronze/orders_stream"
+    checkpoint_target = f"{LAKE_ROOT}/bronze/_checkpoints/orders_stream"
 
     logger.info("Connecting to Kafka topic 'ecommerce.orders.v1'...")
     kafka_extractor = ExtractorFactory.create(

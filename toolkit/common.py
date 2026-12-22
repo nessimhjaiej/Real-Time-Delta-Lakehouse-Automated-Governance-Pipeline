@@ -31,9 +31,9 @@ Rules shared by all pages:
 
 from __future__ import annotations
 
+import ast
 import html
 import json
-import os
 import subprocess
 import zlib
 from collections.abc import Iterable, Sequence
@@ -41,8 +41,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from config import lake as _lake
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
-LAKE_BUCKET = "lakehouse"
+
+LAKE_BUCKET = _lake.bucket()
 LAYERS = ("bronze", "silver", "gold")
 
 PAGE_SLUGS = {
@@ -77,6 +80,37 @@ class SourceUnavailableError(RuntimeError):
 
 class Raw(str):
     """A string that is already safe HTML; ``esc`` leaves it untouched."""
+
+
+class _LakeRootFolder(ast.NodeTransformer):
+    """Rewrite ``f"{LAKE_ROOT}/x"`` to the literal ``"s3a://<default bucket>/x"``."""
+
+    def visit_JoinedStr(self, node: ast.JoinedStr) -> ast.AST:  # noqa: N802 (ast API)
+        self.generic_visit(node)
+        first, rest = node.values[:1], node.values[1:]
+        if (
+            first
+            and isinstance(first[0], ast.FormattedValue)
+            and isinstance(first[0].value, ast.Name)
+            and first[0].value.id == "LAKE_ROOT"
+            and all(
+                isinstance(v, ast.Constant) and isinstance(v.value, str) for v in rest
+            )
+        ):
+            suffix = "".join(str(v.value) for v in rest if isinstance(v, ast.Constant))
+            text = f"s3a://{_lake.DEFAULT_BUCKET}{suffix}"
+            return ast.copy_location(ast.Constant(text), node)
+        return node
+
+
+def normalize_lake_paths(tree: ast.Module) -> ast.Module:
+    """Make lake paths in a parsed module static again.
+
+    The pipelines build paths as ``f"{LAKE_ROOT}/silver/x"`` (the bucket comes from
+    config/lake.py). Page extractors that look for path literals call this right
+    after ``ast.parse`` so they see ``"s3a://lakehouse/silver/x"``, as before.
+    """
+    return ast.fix_missing_locations(_LakeRootFolder().visit(tree))
 
 
 # ---------------------------------------------------------------- HTML helpers
@@ -280,27 +314,15 @@ def lake_connection() -> Any:
     import duckdb
 
     load_env()
-    endpoint = os.getenv("MINIO_ENDPOINT", "http://localhost:9000")
-    endpoint = endpoint.removeprefix("http://").removeprefix("https://")
     conn = duckdb.connect()
-    for statement in ("INSTALL httpfs", "LOAD httpfs", "INSTALL delta", "LOAD delta"):
-        conn.execute(statement)
-    conn.execute(
-        "CREATE SECRET minio_secret "
-        "(TYPE s3, KEY_ID ?, SECRET ?, ENDPOINT ?, URL_STYLE 'path', USE_SSL false)",
-        [
-            os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
-            os.getenv("MINIO_SECRET_KEY", "minioadminpassword"),
-            endpoint,
-        ],
-    )
+    _lake.configure_duckdb(conn)
     try:
         conn.execute(
             f"SELECT count(*) FROM glob('s3://{LAKE_BUCKET}/*/*/_delta_log/*.json')"
         ).fetchone()
     except Exception as error:  # duckdb raises several IO/HTTP error types
         conn.close()
-        raise SourceUnavailableError(f"MinIO lake not reachable at {endpoint}: {error}")
+        raise SourceUnavailableError(f"lake not reachable ({_lake.backend()}): {error}")
     return conn
 
 

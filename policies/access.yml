@@ -12,8 +12,10 @@ roles:
       pii_columns).
     allowed_tables:
       - fact_orders
+      - fact_returns
       - dim_customers
       - dim_products
+      - dim_date
     allowed_columns:
       fact_orders:
         - order_line_id
@@ -24,6 +26,19 @@ roles:
         - unit_price
         - total_amount
         - timestamp
+        - order_date
+      fact_returns:
+        - return_id
+        - order_line_id
+        - invoice_id
+        - customer_id
+        - product_id
+        - quantity_returned
+        - refund_amount
+        - reason
+        - status
+        - return_timestamp
+        - return_date
       dim_customers:
         - customer_id
         - country
@@ -35,15 +50,30 @@ roles:
         - rating_avg
         - rating_count
         - title
+      dim_date:
+        - date_key
+        - full_date
+        - year
+        - quarter
+        - month
+        - month_name
+        - year_month
+        - day
+        - day_of_week
+        - day_name
+        - week_of_year
+        - is_weekend
     # Always blocked from the SELECT list and from filters, regardless of
     # allowed_columns above -- see Stage 1's PII inventory. customer_id is
     # listed here AND in allowed_columns because it's fine as a join key
     # (never shown to the user) but must never be selected or filtered on
-    # directly. It's blocked on BOTH tables: fact_orders.customer_id and
-    # dim_customers.customer_id are the exact same unsalted hash (both come
+    # directly. It's blocked on ALL of fact_orders, fact_returns and dim_customers:
+    # the customer_id there is the exact same unsalted hash (both come
     # from silver.hash_customer_id), so both are equally sensitive.
     pii_columns:
       fact_orders:
+        - customer_id
+      fact_returns:
         - customer_id
       dim_customers:
         - full_name

@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from toolkit.common import REPO_ROOT, rel
+from toolkit.common import REPO_ROOT, normalize_lake_paths, rel
 
 SECRET_KEY_RE = re.compile(
     r"(PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL)",
@@ -199,7 +199,9 @@ class CodeIndex:
     # ---------------------------------------------------------------- build
     def _add_module(self, path: Path) -> None:
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            tree = normalize_lake_paths(
+                ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            )
         except (SyntaxError, UnicodeDecodeError) as error:
             self.errors.append(f"{rel(path)}: {error}")
             return

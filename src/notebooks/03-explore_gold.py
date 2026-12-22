@@ -9,14 +9,15 @@ while not (project_root / "config" / "spark_config.py").is_file():
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
+from config.lake import LAKE_ROOT
 from config.spark_config import get_spark_session
 
 spark = get_spark_session("GoldLayerValidation")
 
 # Load Gold Star Schema Tables from MinIO
-dim_customers = spark.read.format("delta").load("s3a://lakehouse/gold/dim_customers")
-dim_products = spark.read.format("delta").load("s3a://lakehouse/gold/dim_products")
-fact_orders = spark.read.format("delta").load("s3a://lakehouse/gold/fact_orders")
+dim_customers = spark.read.format("delta").load(f"{LAKE_ROOT}/gold/dim_customers")
+dim_products = spark.read.format("delta").load(f"{LAKE_ROOT}/gold/dim_products")
+fact_orders = spark.read.format("delta").load(f"{LAKE_ROOT}/gold/fact_orders")
 
 # Register Temp Views for SQL querying & validation
 dim_customers.createOrReplaceTempView("dim_customers")

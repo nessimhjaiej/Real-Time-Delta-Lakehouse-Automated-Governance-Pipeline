@@ -1,0 +1,22 @@
+metrics:
+  - name: total_refunds
+    description: >
+      Money actually refunded to customers: the refund_amount of returns with
+      status 'refunded'. Pending and rejected returns refund nothing.
+    table: fact_returns
+    expression: "SUM(CASE WHEN status = 'refunded' THEN refund_amount ELSE 0 END)"
+    time_column: return_timestamp
+
+  - name: return_count
+    description: >
+      Number of distinct returns (one row per returned order line), whatever
+      their status.
+    table: fact_returns
+    expression: "COUNT(DISTINCT return_id)"
+    time_column: return_timestamp
+
+  - name: units_returned
+    description: Total units sent back across all returns.
+    table: fact_returns
+    expression: "SUM(quantity_returned)"
+    time_column: return_timestamp

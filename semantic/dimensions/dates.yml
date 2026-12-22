@@ -1,0 +1,32 @@
+# Calendar attributes from dim_date. The fact tables join on their own event
+# date (fact_orders.order_date, fact_returns.return_date), so "month" means the
+# month the order was placed for order metrics and the month the return was
+# filed for return metrics.
+dimensions:
+  - name: year
+    description: Calendar year of the metric's event date (order date or return date).
+    table: dim_date
+    column: year
+
+  - name: quarter
+    description: Calendar quarter (1-4) of the metric's event date.
+    table: dim_date
+    column: quarter
+
+  - name: month
+    description: >
+      Calendar month of the metric's event date, as YYYY-MM so months sort
+      correctly across years.
+    table: dim_date
+    column: year_month
+
+  - name: day_of_week
+    description: >
+      Weekday name (Monday..Sunday) of the metric's event date.
+    table: dim_date
+    column: day_name
+
+  - name: is_weekend
+    description: True when the metric's event date falls on a Saturday or Sunday.
+    table: dim_date
+    column: is_weekend

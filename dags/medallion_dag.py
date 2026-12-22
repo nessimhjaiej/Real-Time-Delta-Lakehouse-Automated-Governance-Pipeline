@@ -4,6 +4,7 @@ from airflow import DAG
 from airflow.datasets import Dataset
 from airflow.operators.python import PythonOperator
 
+from config.lake import LAKE_ROOT
 from src.pipelines.bronze import ingest_batch_sources
 from src.pipelines.gold import run_gold_pipeline
 from src.pipelines.quality import run_quality_gate
@@ -20,24 +21,29 @@ default_args = {
 # (config/spark_config.py), these give Marquez both the DAG-level
 # orchestration view (via these inlets/outlets) and the query-level Delta
 # read/write view (via Spark) for the same tables.
-BRONZE_ORDERS_BATCH = Dataset("s3a://lakehouse/bronze/orders_batch")
-BRONZE_PRODUCTS = Dataset("s3a://lakehouse/bronze/products_catalog")
-BRONZE_CUSTOMERS = Dataset("s3a://lakehouse/bronze/customers")
+BRONZE_ORDERS_BATCH = Dataset(f"{LAKE_ROOT}/bronze/orders_batch")
+BRONZE_PRODUCTS = Dataset(f"{LAKE_ROOT}/bronze/products_catalog")
+BRONZE_CUSTOMERS = Dataset(f"{LAKE_ROOT}/bronze/customers")
+BRONZE_RETURNS = Dataset(f"{LAKE_ROOT}/bronze/returns")
 
-SILVER_ORDERS_BATCH = Dataset("s3a://lakehouse/silver/orders_batch")
-SILVER_ORDERS_STREAM = Dataset("s3a://lakehouse/silver/orders_stream")
-SILVER_PRODUCTS = Dataset("s3a://lakehouse/silver/products_catalog")
-SILVER_CUSTOMERS = Dataset("s3a://lakehouse/silver/customers")
+SILVER_ORDERS_BATCH = Dataset(f"{LAKE_ROOT}/silver/orders_batch")
+SILVER_ORDERS_STREAM = Dataset(f"{LAKE_ROOT}/silver/orders_stream")
+SILVER_PRODUCTS = Dataset(f"{LAKE_ROOT}/silver/products_catalog")
+SILVER_CUSTOMERS = Dataset(f"{LAKE_ROOT}/silver/customers")
+SILVER_RETURNS = Dataset(f"{LAKE_ROOT}/silver/returns")
 
-GOLD_DIM_CUSTOMERS = Dataset("s3a://lakehouse/gold/dim_customers")
-GOLD_DIM_PRODUCTS = Dataset("s3a://lakehouse/gold/dim_products")
-GOLD_FACT_ORDERS = Dataset("s3a://lakehouse/gold/fact_orders")
+GOLD_DIM_CUSTOMERS = Dataset(f"{LAKE_ROOT}/gold/dim_customers")
+GOLD_DIM_PRODUCTS = Dataset(f"{LAKE_ROOT}/gold/dim_products")
+GOLD_FACT_ORDERS = Dataset(f"{LAKE_ROOT}/gold/fact_orders")
+GOLD_FACT_RETURNS = Dataset(f"{LAKE_ROOT}/gold/fact_returns")
+GOLD_DIM_DATE = Dataset(f"{LAKE_ROOT}/gold/dim_date")
 
 SILVER_INLETS = [
     SILVER_ORDERS_BATCH,
     SILVER_ORDERS_STREAM,
     SILVER_PRODUCTS,
     SILVER_CUSTOMERS,
+    SILVER_RETURNS,
 ]
 
 with DAG(
@@ -57,14 +63,24 @@ with DAG(
         # up; more, shorter-spaced attempts than the DAG default.
         retries=3,
         retry_delay=timedelta(minutes=2),
-        outlets=[BRONZE_ORDERS_BATCH, BRONZE_PRODUCTS, BRONZE_CUSTOMERS],
+        outlets=[
+            BRONZE_ORDERS_BATCH,
+            BRONZE_PRODUCTS,
+            BRONZE_CUSTOMERS,
+            BRONZE_RETURNS,
+        ],
     )
 
     silver_layer = PythonOperator(
         task_id="silver_layer",
         python_callable=run_silver_batch_pipeline,
-        inlets=[BRONZE_ORDERS_BATCH, BRONZE_PRODUCTS, BRONZE_CUSTOMERS],
-        outlets=[SILVER_ORDERS_BATCH, SILVER_PRODUCTS, SILVER_CUSTOMERS],
+        inlets=[BRONZE_ORDERS_BATCH, BRONZE_PRODUCTS, BRONZE_CUSTOMERS, BRONZE_RETURNS],
+        outlets=[
+            SILVER_ORDERS_BATCH,
+            SILVER_PRODUCTS,
+            SILVER_CUSTOMERS,
+            SILVER_RETURNS,
+        ],
     )
 
     quality_gate = PythonOperator(
@@ -81,7 +97,13 @@ with DAG(
         task_id="gold_layer",
         python_callable=run_gold_pipeline,
         inlets=SILVER_INLETS,
-        outlets=[GOLD_DIM_CUSTOMERS, GOLD_DIM_PRODUCTS, GOLD_FACT_ORDERS],
+        outlets=[
+            GOLD_DIM_CUSTOMERS,
+            GOLD_DIM_PRODUCTS,
+            GOLD_FACT_ORDERS,
+            GOLD_FACT_RETURNS,
+            GOLD_DIM_DATE,
+        ],
     )
 
     bronze_layer >> silver_layer >> quality_gate >> gold_layer

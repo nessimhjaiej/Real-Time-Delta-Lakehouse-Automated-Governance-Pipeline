@@ -4,6 +4,8 @@ import sys
 
 from pyspark.sql import SparkSession
 
+from config import lake
+
 os.environ["PYSPARK_PYTHON"] = sys.executable
 os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
 
@@ -17,7 +19,7 @@ def get_spark_session(app_name: str = "RealtimeGovernanceEngine") -> SparkSessio
     Constructs or binds to a cloud-agnostic PySpark Session.
 
     Environment Control:
-    - EXECUTION_ENV="local": Configures Delta Lake 3.x, S3A (MinIO), and
+    - EXECUTION_ENV="local": Configures Delta Lake 3.x, S3A (MinIO or AWS S3, see config/lake.py), and
       Kafka connector JARs.
     - EXECUTION_ENV="databricks": Binds to the active Databricks managed
       SparkContext & Unity Catalog.
@@ -38,10 +40,6 @@ def get_spark_session(app_name: str = "RealtimeGovernanceEngine") -> SparkSessio
             raise RuntimeError("Databricks SparkSession unavailable.") from e
 
     elif env == "local":
-        minio_endpoint = os.getenv("MINIO_ENDPOINT", "http://localhost:9000")
-        minio_access_key = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
-        minio_secret_key = os.getenv("MINIO_SECRET_KEY", "minioadminpassword")
-
         builder = (
             SparkSession.builder.appName(app_name)
             .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
@@ -69,21 +67,11 @@ def get_spark_session(app_name: str = "RealtimeGovernanceEngine") -> SparkSessio
                 os.getenv("OPENLINEAGE_URL", "http://localhost:5000"),
             )
             .config("spark.openlineage.namespace", "realtime-governance-engine")
-            # MinIO (S3-compatible) Connection Settings
-            .config("spark.hadoop.fs.s3a.endpoint", minio_endpoint)
-            .config("spark.hadoop.fs.s3a.access.key", minio_access_key)
-            .config("spark.hadoop.fs.s3a.secret.key", minio_secret_key)
-            # 👇 CRITICAL FIX: Forces S3A to use the explicit keys provided above
-            .config(
-                "spark.hadoop.fs.s3a.aws.credentials.provider",
-                "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider",
-            )
-            .config("spark.hadoop.fs.s3a.path.style.access", "true")
-            .config(
-                "spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem"
-            )
-            .config("spark.hadoop.fs.s3a.connection.ssl.enabled", "false")
         )
+
+        # Storage: MinIO or real S3, chosen by LAKE_BACKEND (see config/lake.py).
+        for key, value in lake.spark_s3a_options().items():
+            builder = builder.config(key, value)
 
         spark = builder.getOrCreate()
         logger.info(f"Local PySpark Session active. Spark Version: {spark.version}")

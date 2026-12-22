@@ -155,3 +155,36 @@ def test_quality_gate_passes_on_clean_silver_tables(spark: SparkSession) -> None
     assert _validate_table(context, "silver_orders_batch", orders) == []
     assert _validate_table(context, "silver_products_catalog", products) == []
     assert _validate_table(context, "silver_customers", customers) == []
+
+
+def test_returns_gate_catches_duplicate_ids_and_bad_amounts(
+    spark: SparkSession,
+) -> None:
+    columns = [
+        "return_id",
+        "order_line_id",
+        "customer_id_hash",
+        "quantity_returned",
+        "refund_amount",
+    ]
+    rows = [
+        ("RET-1", "a_INV-1_1", "a", 1, 10.0),
+        ("RET-1", "a_INV-1_1", "a", 0, 10.0),
+        ("RET-2", None, "b", 1, -5.0),
+    ]
+    context = gx.get_context(mode="ephemeral")
+
+    failures = _validate_table(
+        context, "silver_returns", local_df(spark, rows, columns)
+    )
+
+    assert any("return_id: expect_column_values_to_be_unique" in f for f in failures)
+    assert any(
+        "order_line_id: expect_column_values_to_not_be_null" in f for f in failures
+    )
+    assert any(
+        "quantity_returned: expect_column_values_to_be_between" in f for f in failures
+    )
+    assert any(
+        "refund_amount: expect_column_values_to_be_between" in f for f in failures
+    )

@@ -1,4 +1,4 @@
-"""Runs validated SQL against the Gold Delta tables in MinIO, via DuckDB.
+"""Runs validated SQL against the Gold Delta tables (MinIO or S3), via DuckDB.
 
 Verified during Stage 4 against the live stack: DuckDB's ``delta`` +
 ``httpfs`` extensions read Delta tables directly off MinIO (S3-compatible,
@@ -10,7 +10,6 @@ Gold tables are registered as views once at connect time, so compiled SQL
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 
@@ -19,9 +18,17 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
+from config import lake
+from config.lake import LAKE_BUCKET
 from src.governance_agent.executors.base import QueryExecutor, QueryResult
 
-GOLD_TABLES = ["fact_orders", "dim_customers", "dim_products"]
+GOLD_TABLES = [
+    "fact_orders",
+    "fact_returns",
+    "dim_customers",
+    "dim_products",
+    "dim_date",
+]
 
 
 def _parse_single_select(sql: str) -> exp.Select:
@@ -43,37 +50,15 @@ class DuckDBExecutor(QueryExecutor):
         minio_endpoint: str | None = None,
         minio_access_key: str | None = None,
         minio_secret_key: str | None = None,
-        bucket: str = "lakehouse",
+        bucket: str = LAKE_BUCKET,
     ) -> None:
-        endpoint = (
-            minio_endpoint
-            if minio_endpoint is not None
-            else os.getenv("MINIO_ENDPOINT", "http://localhost:9000")
-        )
-        endpoint = endpoint.removeprefix("http://").removeprefix("https://")
-        access_key = (
-            minio_access_key
-            if minio_access_key is not None
-            else os.getenv("MINIO_ACCESS_KEY", "minioadmin")
-        )
-        secret_key = (
-            minio_secret_key
-            if minio_secret_key is not None
-            else os.getenv("MINIO_SECRET_KEY", "minioadminpassword")
-        )
-
         # FastAPI runs requests on a thread pool and the executor is shared,
         # so queries on the one connection are serialised.
         self._lock = threading.Lock()
         self._conn = duckdb.connect()
-        self._conn.execute("INSTALL httpfs")
-        self._conn.execute("LOAD httpfs")
-        self._conn.execute("INSTALL delta")
-        self._conn.execute("LOAD delta")
-        self._conn.execute(
-            "CREATE SECRET minio_secret "
-            "(TYPE s3, KEY_ID ?, SECRET ?, ENDPOINT ?, URL_STYLE 'path', USE_SSL false)",
-            [access_key, secret_key, endpoint],
+        # MinIO or real S3 per LAKE_BACKEND; explicit minio_* args force MinIO.
+        lake.configure_duckdb(
+            self._conn, minio_endpoint, minio_access_key, minio_secret_key
         )
         for table in GOLD_TABLES:
             self._conn.execute(

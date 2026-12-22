@@ -13,6 +13,13 @@ x-airflow-common:
     MINIO_ENDPOINT: http://minio:9000   # internal docker network hostname
     MINIO_ACCESS_KEY: minioadmin
     MINIO_SECRET_KEY: minioadminpassword
+    # Lake backend: minio (default) or s3. Values come from the host's .env / shell.
+    LAKE_BACKEND: ${LAKE_BACKEND:-minio}
+    LAKE_BUCKET: ${LAKE_BUCKET:-lakehouse}
+    AWS_REGION: ${AWS_REGION:-}
+    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
     OPENLINEAGE_URL: http://marquez-api:5000
     AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "http", "url": "http://marquez-api:5000", "endpoint": "api/v1/lineage"}'
     AIRFLOW__OPENLINEAGE__NAMESPACE: realtime-governance-engine
@@ -94,6 +101,13 @@ services:
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadminpassword
+      # Lake backend: minio (default) or s3. Values come from the host's .env / shell.
+      LAKE_BACKEND: ${LAKE_BACKEND:-minio}
+      LAKE_BUCKET: ${LAKE_BUCKET:-lakehouse}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
       OPENLINEAGE_URL: http://marquez-api:5000
       PYTHONPATH: /opt/project
     volumes:
@@ -117,6 +131,13 @@ services:
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadminpassword
+      # Lake backend: minio (default) or s3. Values come from the host's .env / shell.
+      LAKE_BACKEND: ${LAKE_BACKEND:-minio}
+      LAKE_BUCKET: ${LAKE_BUCKET:-lakehouse}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       OPENLINEAGE_URL: http://marquez-api:5000
       PYTHONPATH: /opt/project

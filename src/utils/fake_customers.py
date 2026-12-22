@@ -4,6 +4,7 @@ from pathlib import Path
 
 from faker import Faker
 
+from config.lake import LAKE_ROOT
 from config.spark_config import get_spark_session
 
 logger = logging.getLogger(__name__)
@@ -13,8 +14,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = REPO_ROOT / "data"
 OUTPUT_FILE = DATA_DIR / "customers.csv"
 
-BRONZE_BATCH_PATH = "s3a://lakehouse/bronze/orders_batch"
-BRONZE_STREAM_PATH = "s3a://lakehouse/bronze/orders_stream"
+BRONZE_BATCH_PATH = f"{LAKE_ROOT}/bronze/orders_batch"
+BRONZE_STREAM_PATH = f"{LAKE_ROOT}/bronze/orders_stream"
 
 
 def generate_initial_customers() -> None:

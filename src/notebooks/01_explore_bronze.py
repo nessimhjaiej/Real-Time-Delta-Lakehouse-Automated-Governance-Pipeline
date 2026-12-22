@@ -22,6 +22,7 @@ if project_root is None:
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
+from config.lake import LAKE_ROOT
 from config.spark_config import get_spark_session
 
 # Initialize Spark session
@@ -29,16 +30,16 @@ spark = get_spark_session("InteractiveSQLQuerying")
 
 # Register Bronze Delta tables as SQL views
 spark.read.format("delta").load(
-    "s3a://lakehouse/bronze/orders_batch"
+    f"{LAKE_ROOT}/bronze/orders_batch"
 ).createOrReplaceTempView("bronze_orders_batch")
 spark.read.format("delta").load(
-    "s3a://lakehouse/bronze/orders_stream"
+    f"{LAKE_ROOT}/bronze/orders_stream"
 ).createOrReplaceTempView("bronze_orders_stream")
 spark.read.format("delta").load(
-    "s3a://lakehouse/bronze/products_catalog"
+    f"{LAKE_ROOT}/bronze/products_catalog"
 ).createOrReplaceTempView("bronze_products_catalog")
 spark.read.format("delta").load(
-    "s3a://lakehouse/bronze/customers"
+    f"{LAKE_ROOT}/bronze/customers"
 ).createOrReplaceTempView("bronze_customers")
 print("Spark initialized and Bronze views registered successfully!")
 

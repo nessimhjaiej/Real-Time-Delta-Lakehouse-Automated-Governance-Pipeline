@@ -153,3 +153,7 @@ Installing airflow with docker and actually running the DAG was harder than writ
 Used AI agent (model used = gpt5.6 luna)  :
 setup my docker files for airflow and corrected my dockercompose yaml 
 suggesting seperating streaming and batch from my pipelines 
+makefile installation is weird 
+RAM is taking too much 
+missing an actual frontend for the application mught opt for a console . 
+Creating  a user pipeline for the cloud for security reasons . 

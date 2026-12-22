@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from toolkit.common import LAKE_BUCKET, LAYERS, REPO_ROOT, rel
+from toolkit.common import LAKE_BUCKET, LAYERS, REPO_ROOT, normalize_lake_paths, rel
 
 SCAN_DIRS = ("src", "dags", "config")
 REPO_MARK = "{repo}"
@@ -100,7 +100,7 @@ def _comments(source: str) -> tuple[dict[int, str], dict[int, str]]:
 def _load_module(path: Path) -> Mod | None:
     try:
         source = path.read_text(encoding="utf-8")
-        tree = ast.parse(source, filename=str(path))
+        tree = normalize_lake_paths(ast.parse(source, filename=str(path)))
     except (OSError, SyntaxError, UnicodeDecodeError):
         return None
     full, trailing = _comments(source)

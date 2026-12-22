@@ -13,15 +13,17 @@ from great_expectations.core.expectation_suite import ExpectationSuite
 from great_expectations.data_context import AbstractDataContext
 from pyspark.sql import DataFrame
 
+from config.lake import LAKE_ROOT
 from config.spark_config import get_spark_session
 
 logger = logging.getLogger(__name__)
 
 SILVER_PATHS = {
-    "silver_orders_batch": "s3a://lakehouse/silver/orders_batch",
-    "silver_orders_stream": "s3a://lakehouse/silver/orders_stream",
-    "silver_products_catalog": "s3a://lakehouse/silver/products_catalog",
-    "silver_customers": "s3a://lakehouse/silver/customers",
+    "silver_orders_batch": f"{LAKE_ROOT}/silver/orders_batch",
+    "silver_orders_stream": f"{LAKE_ROOT}/silver/orders_stream",
+    "silver_products_catalog": f"{LAKE_ROOT}/silver/products_catalog",
+    "silver_customers": f"{LAKE_ROOT}/silver/customers",
+    "silver_returns": f"{LAKE_ROOT}/silver/returns",
 }
 
 
@@ -55,6 +57,25 @@ def _products_suite(name: str) -> ExpectationSuite:
     return suite
 
 
+def _returns_suite(name: str) -> ExpectationSuite:
+    """return_id is the key; every return must point at a customer and an order line."""
+    suite = gx.ExpectationSuite(name=name)
+    for expectation in (
+        gx.expectations.ExpectColumnValuesToBeUnique(column="return_id"),
+        gx.expectations.ExpectColumnValuesToNotBeNull(column="return_id"),
+        gx.expectations.ExpectColumnValuesToNotBeNull(column="order_line_id"),
+        gx.expectations.ExpectColumnValuesToNotBeNull(column="customer_id_hash"),
+        gx.expectations.ExpectColumnValuesToBeBetween(
+            column="quantity_returned", min_value=1
+        ),
+        gx.expectations.ExpectColumnValuesToBeBetween(
+            column="refund_amount", min_value=0
+        ),
+    ):
+        suite.add_expectation(expectation)
+    return suite
+
+
 def _customers_suite(name: str) -> ExpectationSuite:
     """Mirrors 01_explore_bronze.py's combined null check on customer_id/email/ip_address."""
     suite = gx.ExpectationSuite(name=name)
@@ -73,6 +94,7 @@ _SUITE_BUILDERS = {
     "silver_orders_stream": _orders_suite,
     "silver_products_catalog": _products_suite,
     "silver_customers": _customers_suite,
+    "silver_returns": _returns_suite,
 }
 
 

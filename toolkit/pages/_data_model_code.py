@@ -29,7 +29,7 @@ from typing import Any
 
 import yaml
 
-from toolkit.common import REPO_ROOT, rel
+from toolkit.common import REPO_ROOT, normalize_lake_paths, rel
 
 CODE_DIRS = ("src", "dags")
 SQL_SCAN_DIRS = ("src", "dags", "tests")
@@ -223,7 +223,9 @@ class Project:
         self._in_progress: set[tuple[str, str, tuple[tuple[str, Any], ...]]] = set()
         for path in files:
             try:
-                tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                tree = normalize_lake_paths(
+                    ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                )
             except (SyntaxError, UnicodeDecodeError) as error:
                 self.errors.append(f"{rel(path)}: not parsed ({error})")
                 continue
@@ -1211,7 +1213,7 @@ def join_consumers() -> list[str]:
     hits: list[str] = []
     for path in code_files(("src",)):
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
+            tree = normalize_lake_paths(ast.parse(path.read_text(encoding="utf-8")))
         except SyntaxError:
             continue
         lines = sorted(
@@ -1230,7 +1232,7 @@ def join_consumers() -> list[str]:
 
 def _string_constants(path: Path) -> Iterator[tuple[str, int, ast.Call | None]]:
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = normalize_lake_paths(ast.parse(path.read_text(encoding="utf-8")))
     except (SyntaxError, UnicodeDecodeError):
         return
     parents: dict[int, ast.Call] = {}

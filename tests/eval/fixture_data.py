@@ -7,7 +7,10 @@ reproducible run over run, independent of MinIO/Spark state.
 
 Schema matches the real Gold tables exactly (src/pipelines/gold.py):
 fact_orders(order_line_id, invoice_id, customer_id, product_id, quantity,
-unit_price, total_amount, timestamp), dim_customers(customer_id, full_name,
+unit_price, total_amount, timestamp, order_date), fact_returns(return_id,
+order_line_id, invoice_id, customer_id, product_id, quantity_returned,
+refund_amount, reason, status, return_timestamp, return_date), dim_date,
+dim_customers(customer_id, full_name,
 email, ip_address, country, first_sign_up), dim_products(product_id,
 category, description, price, rating_avg, rating_count, title).
 
@@ -21,6 +24,8 @@ changes):
   order_count / order_line_count = 6 (every invoice has exactly one line)
   total_quantity_sold         = 2+1+1+3+2+1 = 10
   average_order_value         = 700 / 6 = 116.6666...
+  total_refunds (refunded only) = 100+50 = 150.0 (the pending return refunds 0)
+  return_count = 3, units_returned = 3
 """
 
 from __future__ import annotations
@@ -32,7 +37,7 @@ import duckdb
 from src.governance_agent.executors.base import QueryExecutor, QueryResult
 from src.governance_agent.executors.duckdb_executor import _parse_single_select
 
-# order_line_id, invoice_id, customer_id, product_id, quantity, unit_price, total_amount, timestamp
+# order_line_id, invoice_id, customer_id, product_id, quantity, unit_price, total_amount, timestamp (order_date = its date)
 FACT_ORDERS = [
     ("C1_INV-1_P1", "INV-1", "C1", "P1", 2, 100.0, 200.0, "2026-01-05"),
     ("C1_INV-2_P2", "INV-2", "C1", "P2", 1, 50.0, 50.0, "2026-01-10"),
@@ -40,6 +45,47 @@ FACT_ORDERS = [
     ("C3_INV-4_P2", "INV-4", "C3", "P2", 3, 50.0, 150.0, "2026-02-15"),
     ("C2_INV-5_P2", "INV-5", "C2", "P2", 2, 50.0, 100.0, "2026-03-01"),
     ("C3_INV-6_P1", "INV-6", "C3", "P1", 1, 100.0, 100.0, "2026-03-10"),
+]
+
+# return_id, order_line_id, invoice_id, customer_id, product_id, quantity_returned,
+# refund_amount, reason, status, return_timestamp (return_date derived)
+FACT_RETURNS = [
+    (
+        "R1",
+        "C1_INV-1_P1",
+        "INV-1",
+        "C1",
+        "P1",
+        1,
+        100.0,
+        "defective",
+        "refunded",
+        "2026-01-20",
+    ),
+    (
+        "R2",
+        "C2_INV-3_P1",
+        "INV-3",
+        "C2",
+        "P1",
+        1,
+        0.0,
+        "wrong_size",
+        "pending",
+        "2026-02-10",
+    ),
+    (
+        "R3",
+        "C3_INV-4_P2",
+        "INV-4",
+        "C3",
+        "P2",
+        1,
+        50.0,
+        "defective",
+        "refunded",
+        "2026-02-20",
+    ),
 ]
 
 # customer_id, full_name, email, ip_address, country, first_sign_up
@@ -61,10 +107,30 @@ def build_fixture_connection() -> duckdb.DuckDBPyConnection:
     con.execute(
         "CREATE TABLE fact_orders (order_line_id VARCHAR, invoice_id VARCHAR, "
         "customer_id VARCHAR, product_id VARCHAR, quantity INTEGER, "
-        "unit_price DOUBLE, total_amount DOUBLE, timestamp TIMESTAMP)"
+        "unit_price DOUBLE, total_amount DOUBLE, timestamp TIMESTAMP, order_date DATE)"
     )
     con.executemany(
-        "INSERT INTO fact_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?)", FACT_ORDERS
+        "INSERT INTO fact_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS DATE))",
+        [(*row, row[-1]) for row in FACT_ORDERS],
+    )
+
+    con.execute(
+        "CREATE TABLE fact_returns (return_id VARCHAR, order_line_id VARCHAR, "
+        "invoice_id VARCHAR, customer_id VARCHAR, product_id VARCHAR, "
+        "quantity_returned INTEGER, refund_amount DOUBLE, reason VARCHAR, "
+        "status VARCHAR, return_timestamp TIMESTAMP, return_date DATE)"
+    )
+    con.executemany(
+        "INSERT INTO fact_returns VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS DATE))",
+        [(*row, row[-1]) for row in FACT_RETURNS],
+    )
+
+    con.execute(
+        "CREATE TABLE dim_date AS SELECT CAST(d AS DATE) AS full_date, "
+        "year(d) AS year, quarter(d) AS quarter, month(d) AS month, "
+        "strftime(d, '%Y-%m') AS year_month, strftime(d, '%A') AS day_name, "
+        "isodow(d) AS day_of_week, isodow(d) >= 6 AS is_weekend "
+        "FROM range(DATE '2026-01-01', DATE '2026-12-31', INTERVAL 1 DAY) t(d)"
     )
 
     con.execute(

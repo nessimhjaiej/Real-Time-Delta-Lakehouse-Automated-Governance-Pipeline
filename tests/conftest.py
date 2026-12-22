@@ -10,3 +10,6 @@ and from needing network access.
 import os
 
 os.environ["LANGSMITH_TRACING"] = "false"
+# Tests never touch real AWS: a real .env may set LAKE_BACKEND=s3.
+os.environ["LAKE_BACKEND"] = "minio"
+os.environ["LAKE_BUCKET"] = "lakehouse"

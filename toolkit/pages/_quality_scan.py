@@ -17,7 +17,7 @@ from typing import Any
 
 import yaml
 
-from toolkit.common import REPO_ROOT, rel
+from toolkit.common import REPO_ROOT, normalize_lake_paths, rel
 
 QUALITY_FILE = REPO_ROOT / "src" / "pipelines" / "quality.py"
 CALLBACKS_FILE = REPO_ROOT / "src" / "utils" / "callbacks.py"
@@ -91,7 +91,9 @@ def load(path: Path) -> Module:
     path = path.resolve()
     if path not in _CACHE:
         source = path.read_text(encoding="utf-8")
-        module = Module(path, source, ast.parse(source, filename=str(path)))
+        module = Module(
+            path, source, normalize_lake_paths(ast.parse(source, filename=str(path)))
+        )
         for node in module.tree.body:
             if isinstance(node, ast.ImportFrom) and node.module:
                 for alias in node.names:

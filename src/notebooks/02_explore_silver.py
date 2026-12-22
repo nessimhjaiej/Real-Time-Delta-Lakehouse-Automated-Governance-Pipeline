@@ -9,17 +9,18 @@ while not (project_root / "config" / "spark_config.py").is_file():
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
+from config.lake import LAKE_ROOT
 from config.spark_config import get_spark_session
 
 spark = get_spark_session("SilverLayerValidation")
 
 # Load Silver Tables from MinIO
-silver_batch = spark.read.format("delta").load("s3a://lakehouse/silver/orders_batch")
-silver_stream = spark.read.format("delta").load("s3a://lakehouse/silver/orders_stream")
+silver_batch = spark.read.format("delta").load(f"{LAKE_ROOT}/silver/orders_batch")
+silver_stream = spark.read.format("delta").load(f"{LAKE_ROOT}/silver/orders_stream")
 silver_products = spark.read.format("delta").load(
-    "s3a://lakehouse/silver/products_catalog"
+    f"{LAKE_ROOT}/silver/products_catalog"
 )
-silver_customers = spark.read.format("delta").load("s3a://lakehouse/silver/customers")
+silver_customers = spark.read.format("delta").load(f"{LAKE_ROOT}/silver/customers")
 
 # Register Temp Views for SQL querying
 silver_batch.createOrReplaceTempView("silver_orders_batch")

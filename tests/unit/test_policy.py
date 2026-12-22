@@ -13,8 +13,10 @@ def test_loads_the_real_access_policy() -> None:
 
     assert set(analyst.allowed_tables) == {
         "fact_orders",
+        "fact_returns",
         "dim_customers",
         "dim_products",
+        "dim_date",
     }
     assert analyst.max_rows > 0
     assert analyst.allowed_operations == ["SELECT"]
@@ -26,6 +28,7 @@ def test_real_policy_blocks_pii_on_both_customer_id_columns() -> None:
     analyst = load_access_policy().get_role("analyst")
 
     assert analyst.is_pii_column("fact_orders", "customer_id")
+    assert analyst.is_pii_column("fact_returns", "customer_id")
     assert analyst.is_pii_column("dim_customers", "customer_id")
     assert analyst.is_pii_column("dim_customers", "full_name")
     assert analyst.is_pii_column("dim_customers", "email")

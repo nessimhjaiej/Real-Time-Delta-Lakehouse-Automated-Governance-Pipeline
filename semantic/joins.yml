@@ -10,3 +10,27 @@ joins:
     right_table: dim_products
     right_key: product_id
     join_type: left
+
+  - left_table: fact_orders
+    left_key: order_date
+    right_table: dim_date
+    right_key: full_date
+    join_type: left
+
+  - left_table: fact_returns
+    left_key: customer_id
+    right_table: dim_customers
+    right_key: customer_id
+    join_type: left
+
+  - left_table: fact_returns
+    left_key: product_id
+    right_table: dim_products
+    right_key: product_id
+    join_type: left
+
+  - left_table: fact_returns
+    left_key: return_date
+    right_table: dim_date
+    right_key: full_date
+    join_type: left
