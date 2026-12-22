@@ -21,6 +21,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as f
 
 from config.lake import LAKE_ROOT
+from src.pipelines.quality import DataQualityError, check_gold
 from src.utils.sinks import DeltaMergeSink
 
 logger = logging.getLogger(__name__)
@@ -308,6 +309,16 @@ def run_gold_pipeline() -> None:
             "fact_returns": fact_returns,
             "dim_date": dim_date,
         }
+        # Gold quality gate: check what is about to be published, before any
+        # table is written, so a failure leaves the previous Gold untouched.
+        for df in outputs.values():
+            df.cache()
+        failures = check_gold(outputs)
+        if failures:
+            summary = "\n".join(f"  - {failure}" for failure in failures)
+            raise DataQualityError(f"Gold quality gate failed:\n{summary}")
+        logger.info("Gold quality gate passed for %d tables.", len(outputs))
+
         for name, df in outputs.items():
             # Upsert by key. Every input is a full Silver snapshot, so rows that
             # are no longer in Silver (e.g. now routed to the dead letter) are

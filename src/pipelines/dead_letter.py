@@ -60,7 +60,11 @@ def order_rules() -> list[Rule]:
     ]
 
 
-ORDER_DEDUPE_COLUMNS = ["customer_id", "invoice_id", "product_id", "timestamp"]
+# The columns order_line_id is built from: one line per customer, invoice and
+# product. A second row with the same three values is a duplicate even if its
+# timestamp differs.
+ORDER_LINE_KEY = ["customer_id", "invoice_id", "product_id"]
+ORDER_DEDUPE_COLUMNS = ORDER_LINE_KEY
 
 
 def order_record_key() -> Column:
@@ -104,19 +108,22 @@ def split_rejects(
     rules: list[Rule],
     record_key: Column,
     dedupe_columns: list[str] | None = None,
+    keep_first_by: str | None = None,
 ) -> tuple[DataFrame, DataFrame]:
     """Split ``df`` into ``(valid rows, reject rows)``.
 
     Valid rows keep the input columns. Reject rows have ``REJECT_COLUMNS``:
     where it came from, why, which record, the whole original row as JSON, when.
     With ``dedupe_columns``, the second and later rows sharing those values are
-    rejected as ``duplicate_row``. Batch DataFrames only (it uses a window).
+    rejected as ``duplicate_row``; with ``keep_first_by`` (a timestamp column)
+    the earliest one is the row kept. Batch DataFrames only (it uses a window).
     """
     reasons = [f.when(rule.condition, f.lit(rule.reason)) for rule in rules]
     if dedupe_columns:
-        order = Window.partitionBy(*dedupe_columns).orderBy(
-            f.monotonically_increasing_id()
-        )
+        ordering = [f.monotonically_increasing_id()]
+        if keep_first_by:
+            ordering.insert(0, f.col(keep_first_by).cast("timestamp").asc_nulls_last())
+        order = Window.partitionBy(*dedupe_columns).orderBy(*ordering)
         reasons.append(f.when(f.row_number().over(order) > 1, f.lit("duplicate_row")))
 
     original = df.columns

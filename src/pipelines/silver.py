@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from pyspark.sql import Column, DataFrame, SparkSession
+from pyspark.sql import Column, DataFrame, SparkSession, Window
 from pyspark.sql import functions as f
 from pyspark.sql.streaming import StreamingQuery
 
@@ -12,6 +12,7 @@ from config.lake import LAKE_ROOT
 from config.spark_config import get_spark_session
 from src.pipelines.dead_letter import (
     ORDER_DEDUPE_COLUMNS,
+    ORDER_LINE_KEY,
     RETURN_DEDUPE_COLUMNS,
     order_record_key,
     order_rules,
@@ -57,12 +58,25 @@ def cleanse(df: DataFrame, source_name: str, is_streaming: bool = False) -> Data
     # 1. Standardize timestamp
     df = df.withColumn("timestamp", f.col("timestamp").cast("timestamp"))
 
-    # 2. Stateful Deduplication (including customer_id)
-    dedup_cols = ["customer_id", "invoice_id", "product_id", "timestamp"]
+    # 2. Deduplicate on exactly the columns order_line_id is built from, so the
+    #    id is unique in Silver. (Including the timestamp here used to let the
+    #    same line through twice when it arrived with two different timestamps.)
     if is_streaming:
-        df = df.withWatermark("timestamp", "10 minutes").dropDuplicates(dedup_cols)
+        # Keeps dedup state bounded: a key is remembered for 10 minutes of event
+        # time, so a repeat within that window is dropped (Spark 3.5+).
+        df = df.withWatermark("timestamp", "10 minutes").dropDuplicatesWithinWatermark(
+            ORDER_LINE_KEY
+        )
     else:
-        df = df.dropDuplicates(dedup_cols)
+        # Keep the earliest event of each line, deterministically.
+        first = Window.partitionBy(*ORDER_LINE_KEY).orderBy(
+            f.col("timestamp").asc_nulls_last()
+        )
+        df = (
+            df.withColumn("_line_rank", f.row_number().over(first))
+            .filter(f.col("_line_rank") == 1)
+            .drop("_line_rank")
+        )
 
     # 3. Transform & Select final columns explicitly
     return (
@@ -180,6 +194,7 @@ def write_batch_silver(spark: SparkSession) -> None:
         order_rules(),
         order_record_key(),
         ORDER_DEDUPE_COLUMNS,
+        keep_first_by="timestamp",
     )
     good_returns, return_rejects = split_rejects(
         spark.read.format("delta").load(BRONZE_RETURNS_PATH),
@@ -187,6 +202,7 @@ def write_batch_silver(spark: SparkSession) -> None:
         return_rules(),
         return_record_key(),
         RETURN_DEDUPE_COLUMNS,
+        keep_first_by="return_timestamp",
     )
     batch_orders = cleanse(good_orders, source_name="uci_batch_csv", is_streaming=False)
     products = cleanse_products(spark.read.format("delta").load(BRONZE_PRODUCTS_PATH))

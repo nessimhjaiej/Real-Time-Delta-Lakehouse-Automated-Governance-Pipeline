@@ -2,16 +2,24 @@
 basically citcuit breaker for the silver-to-gold pipeline. If any Silver table fails
 its Great Expectations suite, the quality gate task fails and the Gold layer is not built.
 This prevents bad data from propagating into the star schema.
+
+Gold has its own gate (``check_gold``), run by the Gold pipeline on the tables it
+has just built and *before* it writes them: every key unique and not null, sane
+measures, and no fact row pointing at a dimension row that does not exist.
+Bronze is deliberately not gated: it keeps raw data as it arrived, and bad rows
+are routed to the dead letter in Silver instead of stopping the pipeline.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 import great_expectations as gx
 from great_expectations.core.expectation_suite import ExpectationSuite
 from great_expectations.data_context import AbstractDataContext
 from pyspark.sql import DataFrame
+from pyspark.sql import functions as f
 
 from config.lake import LAKE_ROOT
 from config.spark_config import get_spark_session
@@ -28,7 +36,7 @@ SILVER_PATHS = {
 
 
 class DataQualityError(RuntimeError):
-    """Raised when a Silver table fails its Great Expectations suite."""
+    """Raised when a Silver or Gold table fails its quality checks."""
 
 
 def _orders_suite(name: str) -> ExpectationSuite:
@@ -89,13 +97,88 @@ def _customers_suite(name: str) -> ExpectationSuite:
     return suite
 
 
-_SUITE_BUILDERS = {
+_SUITE_BUILDERS: dict[str, Callable[[str], ExpectationSuite]] = {
     "silver_orders_batch": _orders_suite,
     "silver_orders_stream": _orders_suite,
     "silver_products_catalog": _products_suite,
     "silver_customers": _customers_suite,
     "silver_returns": _returns_suite,
 }
+
+
+def _gold_suite(
+    key: str, at_least: dict[str, float] | None = None
+) -> Callable[[str], ExpectationSuite]:
+    """A Gold table: ``key`` is its primary key; ``at_least`` are minimum values."""
+
+    def build(name: str) -> ExpectationSuite:
+        suite = gx.ExpectationSuite(name=name)
+        suite.add_expectation(gx.expectations.ExpectColumnValuesToBeUnique(column=key))
+        suite.add_expectation(gx.expectations.ExpectColumnValuesToNotBeNull(column=key))
+        for column, minimum in (at_least or {}).items():
+            suite.add_expectation(
+                gx.expectations.ExpectColumnValuesToBeBetween(
+                    column=column, min_value=minimum
+                )
+            )
+        return suite
+
+    return build
+
+
+_SUITE_BUILDERS.update(
+    {
+        "gold_dim_customers": _gold_suite("customer_id"),
+        "gold_dim_products": _gold_suite("product_id", {"price": 0}),
+        "gold_dim_date": _gold_suite("date_key"),
+        "gold_fact_orders": _gold_suite(
+            "order_line_id", {"quantity": 1, "unit_price": 0, "total_amount": 0}
+        ),
+        "gold_fact_returns": _gold_suite(
+            "return_id", {"quantity_returned": 1, "refund_amount": 0}
+        ),
+    }
+)
+
+# (child table, child column, parent table, parent column): every non-null
+# child value must exist in the parent. Great Expectations checks one table at a
+# time, so these cross-table checks are plain anti-joins.
+GOLD_RELATIONSHIPS = [
+    ("fact_orders", "customer_id", "dim_customers", "customer_id"),
+    ("fact_orders", "product_id", "dim_products", "product_id"),
+    ("fact_orders", "order_date", "dim_date", "full_date"),
+    ("fact_returns", "customer_id", "dim_customers", "customer_id"),
+    ("fact_returns", "product_id", "dim_products", "product_id"),
+    ("fact_returns", "return_date", "dim_date", "full_date"),
+    ("fact_returns", "order_line_id", "fact_orders", "order_line_id"),
+]
+
+
+def _orphan_count(child: DataFrame, column: str, parent: DataFrame, key: str) -> int:
+    values = child.select(column).where(f.col(column).isNotNull())
+    known = parent.select(f.col(key).alias(column)).distinct()
+    return values.join(known, column, "left_anti").count()
+
+
+def check_gold(tables: dict[str, DataFrame]) -> list[str]:
+    """Validate the Gold tables about to be written; return the failures.
+
+    ``tables`` maps Gold table names (``fact_orders``...) to DataFrames.
+    """
+    context = gx.get_context(mode="ephemeral")
+    failures: list[str] = []
+    for name, df in tables.items():
+        failures += _validate_table(context, f"gold_{name}", df)
+    for child, column, parent, key in GOLD_RELATIONSHIPS:
+        if child not in tables or parent not in tables:
+            continue
+        orphans = _orphan_count(tables[child], column, tables[parent], key)
+        if orphans:
+            failures.append(
+                f"gold_{child}.{column}: {orphans} row(s) with no match in "
+                f"{parent}.{key}"
+            )
+    return failures
 
 
 def _validate_table(

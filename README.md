@@ -17,7 +17,7 @@ Silver    typed, deduplicated, PII hashed; rows that break a rule go to the dead
    │
 Quality   Great Expectations suites on every Silver table (the DAG stops here if one fails)
    │
-Gold      star schema, written with MERGE (upsert by key)
+Gold      star schema, checked by the Gold gate, then written with MERGE (upsert by key)
           fact_orders, fact_returns, dim_customers, dim_products, dim_date
    │
 Agent     semantic layer → compiler → validator → DuckDB (reads Gold Delta directly)
@@ -26,9 +26,10 @@ Agent     semantic layer → compiler → validator → DuckDB (reads Gold Delta
 | Layer | Code | Notes |
 |---|---|---|
 | Bronze | `src/pipelines/bronze.py` | Full snapshot overwrite of each batch file. The schema may change on overwrite, so a bad value that turns a column into text does not break the load. The Kafka stream is appended by the `streaming-bronze` service. |
-| Silver | `src/pipelines/silver.py` | Casts types, removes duplicates, hashes customer id, email and IP (customer ids hash the same way in every table, so keys still join). |
+| Silver | `src/pipelines/silver.py` | Casts types, removes duplicates and hashes customer id, email and IP. Customer ids hash the same way in every table, so keys still join. An order line is deduplicated on exactly the columns its `order_line_id` is built from (customer, invoice, product). The earliest copy is kept, and the stream uses `dropDuplicatesWithinWatermark` so its state stays bounded. |
 | Dead letter | `src/pipelines/dead_letter.py` | Order lines and returns with a missing key, an unparseable timestamp, a missing or negative value, or a duplicate copy are moved to `dead_letter/rejects` with the reason and the original row as JSON, instead of failing the run or being silently dropped. |
 | Quality gate | `src/pipelines/quality.py` | One Great Expectations suite per Silver table (keys unique and not null, values in range). |
+| Gold quality gate | `src/pipelines/quality.py` (`check_gold`) | Runs inside the Gold job on the tables it has just built, before anything is written, so a failure leaves the published Gold untouched. It checks that every key is unique and not null and that measures are in range. It also checks that every fact row points at an existing customer, product and date, and every return at an existing order line. Bronze is deliberately not gated: it keeps raw data, and bad rows are routed in Silver. |
 | Gold | `src/pipelines/gold.py` | Delta MERGE by primary key (`src/utils/sinks/delta_merge_sink.py`). Re-running a load changes nothing. Because each input is a full Silver snapshot, rows that disappear upstream are deleted from Gold too. `dim_date` is a generated calendar that covers the facts' date range. |
 
 ## Getting started
@@ -208,14 +209,14 @@ make lint     # black --check, ruff, mypy (config/ and src/), same as CI
 make test     # pytest; tests that need Qdrant or MinIO skip themselves when those are down
 ```
 
-The suite has 178 tests. The Delta MERGE tests need the Delta Lake jar, and they skip themselves when it cannot be downloaded.
+The suite has 185 tests. The Delta MERGE tests need the Delta Lake jar, and they skip themselves when it cannot be downloaded.
 
 ## Known issues
 
 - **Spark on Windows** often fails at startup with a `NullPointerException` in `BlockManagerMasterEndpoint` (about 3 times out of 4 on the development machine). Retrying works eventually. The Airflow containers (Linux) are not affected, so run the pipeline through Airflow.
 - **Streaming tables** are written by the always-on `streaming-bronze` and `streaming-silver` services, not by the DAG. On a fresh lake, run `python -m src.utils.stream_backfill` once, or start Kafka and the producer.
 - **Gold MERGE** rewrites every matched row even when nothing changed. Updating only changed rows is a possible optimisation.
-- **Authentication:** the role comes from the `X-Role` header and is not authenticated yet.
+- **Single user for now:** the app is built for one user who opens the chat directly, so there is no login yet. The role comes from the `X-Role` header (`analyst`). Real authentication and more roles are planned.
 
 ## Challenges
 
